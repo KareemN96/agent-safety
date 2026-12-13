@@ -91,3 +91,7 @@ This reduces accidents. It is not a security boundary.
 For stronger isolation, use Claude Code's sandbox, or run agents as a separate user or in a container without your credentials.
 
 This is a personal project and is not affiliated with Anthropic.
+
+## License
+
+[MIT](LICENSE)
