@@ -65,16 +65,43 @@ class Setup(Base):
         self.assertIn("missing: bwrap, socat", result.stderr)
         self.assertFalse(os.path.exists(self.path()))
 
-    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux only")
-    def test_sandbox_on_when_tools_work(self):
+    def fake_tools(self):
         tools = os.path.join(self.home, "bin")
         os.mkdir(tools)
         for name in ("bwrap", "socat"):
             with open(os.path.join(tools, name), "w") as f:
                 f.write("#!/bin/sh\nexit 0\n")
             os.chmod(os.path.join(tools, name), 0o755)
-        self.assertEqual(self.run_setup("--sandbox", PATH=tools).returncode, 0)
-        self.assertIs(self.settings()["sandbox"]["enabled"], True)
+        return tools
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux only")
+    def test_sandbox_hides_files_from_scripts(self):
+        tools = self.fake_tools()
+        project = os.path.join(self.home, "project")
+        os.mkdir(project)
+        args = ("--sandbox", "--hide-in", project, "--ask-read", "~/.config/app/**", "--ask-read", "//srv/keys/**")
+        self.assertEqual(self.run_setup(*args, PATH=tools).returncode, 0)
+        sandbox = self.settings()["sandbox"]
+        self.assertIs(sandbox["enabled"], True)
+        hidden = sandbox["filesystem"]["denyRead"]
+        for path in ("~/**/.env", "~/**/.env.local", "~/**/.env.production", "~/**/*adminsdk*.json",
+                     project + "/**/.env.local", "~/.claude/secrets", "~/.config/app", "/srv/keys"):
+            self.assertIn(path, hidden)
+        # Patterns from the root have no effect in the sandbox.
+        self.assertFalse([p for p in hidden if p.startswith(("/**", "//"))])
+        self.assertIn("Already up to date", self.run_setup(*args, PATH=tools).stdout)
+
+    def test_sandbox_already_on_gets_missing_paths(self):
+        self.write(json.dumps({"sandbox": {"enabled": True, "filesystem": {"denyRead": ["~/mine"]}}}))
+        self.assertEqual(self.run_setup().returncode, 0)
+        hidden = self.settings()["sandbox"]["filesystem"]["denyRead"]
+        self.assertEqual(hidden[0], "~/mine")
+        self.assertIn("~/**/.env", hidden)
+
+    def test_hide_in_refused(self):
+        for args in (("--hide-in", self.home), ("--hide-in", os.path.join(self.home, "missing"))):
+            self.assertNotEqual(self.run_setup(*args).returncode, 0)
+            self.assertFalse(os.path.exists(self.path()))
 
     def test_installed_hook_command(self):
         self.run_setup()

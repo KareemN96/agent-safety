@@ -32,7 +32,7 @@ Settings belong to one operating system user on one machine, so run this once fo
 
 It adds permission rules, a hook that blocks a commit or push containing a secret, and turns off bypass permissions mode.
 
-`--sandbox` also turns on the Claude Code sandbox. Use it only if the user asks for it, and say first that it can break local databases and other tools that need sockets or the network.
+`--sandbox` also turns on the Claude Code sandbox. Use it only if the user asks for it, and say first that it can break local databases and other tools that need sockets or the network. It hides `.env` files from scripts in the home folder only: for a project elsewhere, add `--hide-in <project folder>` (repeatable).
 
 On Windows use `python` if `python3` is missing. Run it as the user being set up, never with sudo. For another user's account, give the user the command to run there instead of working around file permissions.
 
@@ -49,5 +49,5 @@ It is read-only and lists allow rules that are too wide, in the project and user
 ## Limits to tell the user
 
 - The settings apply to Claude Code only, not to chats on claude.ai. There, only the working rules apply.
-- They stop direct reads and plain commands such as `cat`. Without the sandbox, a script that opens a file itself can get past them. A script that runs a push itself gets past the push rule and the secret check.
+- They stop direct reads and plain commands such as `cat`. Without the sandbox, a script that opens a file itself can get past them. With it, `.env` files outside the home folder stay readable unless their folder was named with `--hide-in`. A script that runs a push itself gets past the push rule and the secret check.
 - The secret check knows common formats only. If it blocks something, tell the user the file and line, never the value, and do not work around it.

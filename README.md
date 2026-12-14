@@ -69,9 +69,34 @@ A hook looks at what is about to be committed or pushed. It reports the file, th
 python3 scripts/setup_permissions.py --sandbox
 ```
 
-The sandbox isolates shell commands at the operating system level, so file rules also hold inside scripts. It is off by default because it can break tools that need the network, local sockets or files outside the project, such as a local database. Try it on one project first. To turn it off, set `sandbox.enabled` to `false` in `~/.claude/settings.json`.
+The permission rules look at the command Claude runs. They stop `cat .env`, but not a script that opens `.env` itself. The sandbox isolates shell commands at the operating system level, so it can stop the script too.
 
-On Linux it needs `bubblewrap` and `socat`. If it cannot start, the script says why and changes nothing.
+Turning on `sandbox.enabled` alone is not enough: in our tests a script could still read `.env` files and the "asks first" folders. The script therefore also adds these to `sandbox.filesystem.denyRead`:
+
+- `.env`, `.env.local`, `.env.production` and `*adminsdk*.json` anywhere in your home folder
+- the folders that ask first, such as `~/.claude/secrets`. Commands in the sandbox cannot read them at all, and nothing asks.
+
+**Projects outside your home folder are not covered until you name them:**
+
+```bash
+python3 scripts/setup_permissions.py --sandbox --hide-in /srv/myproject
+```
+
+The option can be repeated. If you turned the sandbox on with an earlier version, run the script again to add the missing paths.
+
+It is off by default because it can break other tools. Try it on one project first. What we saw on Linux:
+
+| Inside the sandbox | Result |
+|---|---|
+| Writing outside the project | Blocked |
+| Internet access | Blocked until you add the site to `sandbox.network.allowedDomains` |
+| A local database through its Unix socket | Blocked until `sandbox.network.allowAllUnixSockets` is `true`, which opens every other local socket too |
+| A local database through `localhost` | Blocked |
+| Speed | Searching for the files to hide can slow commands, mostly the first ones, in very large folders |
+
+Claude Code may ask to run a blocked command outside the sandbox. Approve that only for a command you trust, because nothing is hidden from it there.
+
+On Linux it needs `bubblewrap` and `socat`. If it cannot start, the script says why and changes nothing. To turn it off, set `sandbox.enabled` to `false` in `~/.claude/settings.json`.
 
 ### Audit a project
 
@@ -110,7 +135,7 @@ In `~/.claude/settings.json`, delete the rules you no longer want from `permissi
 
 This reduces accidents. It is not a security boundary.
 
-- The rules cover Claude's own file reads and shell commands it can recognise, such as `cat`. Without the sandbox, a script that opens a file itself can get past them. A script that runs `git push` itself gets past the push rule and the secret check.
+- The rules cover Claude's own file reads and shell commands it can recognise, such as `cat`. Without the sandbox, a script that opens a file itself can get past them. With it, `.env` files outside your home folder stay readable unless you name their folder with `--hide-in`. A script that runs `git push` itself gets past the push rule and the secret check.
 - The secret check knows common formats only. It can miss a secret, and it can raise a false alarm.
 - The working rules are instructions to the model, so nothing enforces them.
 - The permission rules apply to Claude Code only, not to chats on claude.ai.

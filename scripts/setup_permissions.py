@@ -12,6 +12,8 @@ parser.add_argument("--ask-read", action="append", default=[], metavar="PATH",
                     help="extra path pattern that must be approved before reading")
 parser.add_argument("--sandbox", action="store_true",
                     help="also turn on the Claude Code sandbox (try it on one project first)")
+parser.add_argument("--hide-in", action="append", default=[], metavar="FOLDER",
+                    help="with the sandbox: folder outside your home folder whose .env files scripts must not read")
 args = parser.parse_args()
 
 if hasattr(os, "geteuid") and os.geteuid() == 0:
@@ -40,6 +42,26 @@ RULES = {
 RULES["ask"] += ["Read(%s)" % p for p in args.ask_read]
 
 
+def sandbox_hidden_paths(perms):
+    """Paths for sandbox.filesystem.denyRead.
+
+    The sandbox applies deny rules for a fixed path to scripts by itself. It does not apply
+    "any folder" deny rules (//**/name) or ask rules, so those are listed again here.
+    A pattern starting at / has no effect there, so it must start at a named folder.
+    """
+    folders = ["~"] + [os.path.abspath(os.path.expanduser(f)) for f in args.hide_in]
+    found = []
+    for rule in perms["deny"]:
+        if rule.startswith("Read(//**/"):
+            found += ["%s/**/%s" % (folder, rule[len("Read(//**/"):-1]) for folder in folders]
+    for rule in perms["ask"]:
+        if rule.startswith(("Read(~/", "Read(//")) and not rule.startswith("Read(//**"):
+            target = rule[len("Read("):-1]
+            target = target[1:] if target.startswith("//") else target
+            found.append(target[:-3] if target.endswith("/**") else target)
+    return found
+
+
 def sandbox_problem():
     """Say why the sandbox cannot start here, or return None."""
     system = platform.system()
@@ -56,6 +78,10 @@ def sandbox_problem():
         return "bwrap cannot start: %s" % test.stderr.strip()
     return None
 
+
+missing_folders = [f for f in args.hide_in if not os.path.isdir(os.path.expanduser(f))]
+if missing_folders:
+    sys.exit("Not a folder, nothing changed: %s" % ", ".join(missing_folders))
 
 if args.sandbox:
     problem = sandbox_problem()
@@ -107,6 +133,16 @@ if args.sandbox and data.setdefault("sandbox", {}).get("enabled") is not True:
     data["sandbox"]["enabled"] = True
     added += 1
     print("setting: sandbox turned on")
+
+if data.get("sandbox", {}).get("enabled") is True:
+    hidden = data["sandbox"].setdefault("filesystem", {}).setdefault("denyRead", [])
+    for p in sandbox_hidden_paths(perms):
+        if p not in hidden:
+            hidden.append(p)
+            added += 1
+            print("sandbox, hidden from scripts: %s" % p)
+elif args.hide_in:
+    sys.exit("--hide-in needs the sandbox: add --sandbox. Nothing changed.")
 
 if not added:
     print("Already up to date:", path)
