@@ -73,6 +73,14 @@ The sandbox isolates shell commands at the operating system level, so file rules
 
 On Linux it needs `bubblewrap` and `socat`. If it cannot start, the script says why and changes nothing.
 
+### Audit a project
+
+```bash
+python3 ~/.claude/skills/agent-safety/scripts/audit_permissions.py /path/to/project
+```
+
+Every "always allow" you click is saved, and some of those rules are wide enough to undo the protections above, such as `Bash(python3 -c ' *)`. The audit lists them for a project and for your user settings, as `HIGH`, `MEDIUM` or `LOW`. It is read-only, and it masks passwords written in a rule. Remove what you do not need from the file it names.
+
 ## What the script changes
 
 It edits one file, `~/.claude/settings.json`:

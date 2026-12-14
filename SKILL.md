@@ -1,6 +1,6 @@
 ---
 name: agent-safety
-description: Safety rules for AI agents and a script that enforces them in Claude Code settings on this machine. Use when the user asks to set up, check or copy their safety rules on a computer or Linux user, says "agent safety" or "قواعد الأمان", or when briefing subagents on a project that holds secrets or production data.
+description: Safety rules for AI agents and a script that enforces them in Claude Code settings on this machine. Use when the user asks to set up, check, audit or copy their safety rules on a computer or Linux user, says "agent safety" or "قواعد الأمان", or when briefing subagents on a project that holds secrets or production data.
 ---
 
 # Agent safety
@@ -37,6 +37,14 @@ It adds permission rules, a hook that blocks a commit or push containing a secre
 On Windows use `python` if `python3` is missing. Run it as the user being set up, never with sudo. For another user's account, give the user the command to run there instead of working around file permissions.
 
 The script merges into `~/.claude/settings.json`, keeps existing settings and hooks, makes a backup first, and can be run again safely.
+
+## Audit a project
+
+When the user asks for an audit, or after setting up a machine, run:
+
+`python3 <skill folder>/scripts/audit_permissions.py <project folder>`
+
+It is read-only and lists allow rules that are too wide, in the project and user settings. Explain the `HIGH` ones first. Do not edit the settings until the user approves the exact rules to remove. If a command is needed often, suggest allowing that exact command without `*`.
 
 ## Limits to tell the user
 

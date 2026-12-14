@@ -171,5 +171,48 @@ class Secrets(Base):
         self.passes("ls")
 
 
+class Audit(Base):
+    def audit(self, settings):
+        folder = os.path.join(self.home, "project", ".claude")
+        os.makedirs(folder, exist_ok=True)
+        path = os.path.join(folder, "settings.local.json")
+        with open(path, "w") as f:
+            f.write(settings if isinstance(settings, str) else json.dumps(settings))
+        with open(path, "rb") as f:
+            before = f.read()
+        result = subprocess.run([sys.executable, os.path.join(SCRIPTS, "audit_permissions.py"), os.path.dirname(folder)],
+                                env=self.env, capture_output=True, text=True)
+        with open(path, "rb") as f:
+            self.assertEqual(f.read(), before)
+        return result
+
+    def level(self, rule):
+        out = self.audit({"permissions": {"allow": [rule]}}).stdout
+        return next((level for level in ("HIGH", "MEDIUM", "LOW") if "  %s " % level in out), None)
+
+    def test_levels(self):
+        expected = {
+            "HIGH": ["Bash", "Bash(*)", "Bash(python3 -c ' *)", "Bash(./venv/bin/python -)", "Bash(node -e *)",
+                     "Bash(python3:*)", "Bash(sudo *)", "Bash(X=1 timeout 60 psql -d app -c ' *)",
+                     "Bash(python manage.py shell)", "Bash(docker exec *)"],
+            "MEDIUM": ["Read(//etc/**)", "Read(~/**)", "Read", "Edit", "Bash(/x/bin/pip install *)",
+                       "Bash(python3 /tmp/a/b.py)", "Bash(python3 tools/:*)", "Bash(rm -rf *)", "Bash(git push *)"],
+            "LOW": ["Bash(PGPASSWORD=hunter2 psql -c \"select 1\")"],
+            None: ["Bash(npm test)", "Bash(git status:*)", "Bash(python3 -m py_compile a.py)", "Read(src/**)",
+                   "Bash(python3 -c \"print(1)\")", "Read(//usr/bin/**)", "Bash(ls *)", "WebSearch"],
+        }
+        for level, rules in expected.items():
+            for rule in rules:
+                self.assertEqual(self.level(rule), level, rule)
+
+    def test_masks_passwords(self):
+        result = self.audit({"permissions": {"allow": ["Bash(PGPASSWORD=hunter2 psql -c *)"]}})
+        self.assertEqual(result.returncode, 1)
+        self.assertNotIn("hunter2", result.stdout)
+
+    def test_clean_and_broken(self):
+        self.assertEqual(self.audit({"permissions": {"allow": ["Bash(npm test)"]}}).returncode, 0)
+        self.assertEqual(self.audit("{broken").returncode, 2)
+
 if __name__ == "__main__":
     unittest.main()
