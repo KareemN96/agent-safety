@@ -30,6 +30,10 @@ Settings belong to one operating system user on one machine, so run this once fo
    `--ask-read '~/.config/myproject/**'` (repeatable)
 4. Show the script's output, and suggest restarting open Claude Code sessions.
 
+It adds permission rules, a hook that blocks a commit or push containing a secret, and turns off bypass permissions mode.
+
+`--sandbox` also turns on the Claude Code sandbox. Use it only if the user asks for it, and say first that it can break local databases and other tools that need sockets or the network.
+
 On Windows use `python` if `python3` is missing. Run it as the user being set up, never with sudo. For another user's account, give the user the command to run there instead of working around file permissions.
 
 The script merges into `~/.claude/settings.json`, keeps existing settings and hooks, makes a backup first, and can be run again safely.
@@ -37,4 +41,5 @@ The script merges into `~/.claude/settings.json`, keeps existing settings and ho
 ## Limits to tell the user
 
 - The settings apply to Claude Code only, not to chats on claude.ai. There, only the working rules apply.
-- They stop direct reads and plain commands such as `cat`. A script that opens a file or runs a push itself can get past them.
+- They stop direct reads and plain commands such as `cat`. Without the sandbox, a script that opens a file itself can get past them. A script that runs a push itself gets past the push rule and the secret check.
+- The secret check knows common formats only. If it blocks something, tell the user the file and line, never the value, and do not work around it.

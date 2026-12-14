@@ -13,7 +13,7 @@ AI agents often run with the same access you have: your SSH keys, your `.env` fi
 3. **No secrets:** keys, tokens and passwords are never opened without need, and never written to chat, commits or agent briefs.
 4. **No production data:** work on test data or sanitised copies.
 
-**Permission rules** that Claude Code applies itself:
+**Protections** that Claude Code applies itself:
 
 | Action | Applies to |
 |---|---|
@@ -21,6 +21,10 @@ AI agents often run with the same access you have: your SSH keys, your `.env` fi
 | Denied | Reading `.env`, `.env.local`, `.env.production` and `*adminsdk*.json` (Firebase admin keys) in any folder |
 | Asks first | `git push`, including the `git -C` and `git -c` forms |
 | Asks first | Reading `~/.claude/secrets` |
+| Asks first | `rm -r`, `git reset --hard`, `git clean`, `dropdb`, `gh repo delete`, `gh repo edit`, `gh pr merge` |
+| Blocked | Staging, committing or pushing a secret, such as a private key, a GitHub or AWS key, or a `.env` file |
+| Turned off | Bypass permissions mode, which runs Claude without approvals |
+| Optional | The Claude Code sandbox, with `--sandbox` |
 
 ## Requirements
 
@@ -55,6 +59,20 @@ python3 scripts/setup_permissions.py --ask-read '~/.config/myproject/**'
 
 The option can be repeated.
 
+### Secret check
+
+A hook looks at what is about to be committed or pushed. It reports the file, the line and the kind of secret, never the value. For a false alarm, run the git command yourself in a terminal; the hook only checks Claude.
+
+### Sandbox
+
+```bash
+python3 scripts/setup_permissions.py --sandbox
+```
+
+The sandbox isolates shell commands at the operating system level, so file rules also hold inside scripts. It is off by default because it can break tools that need the network, local sockets or files outside the project, such as a local database. Try it on one project first. To turn it off, set `sandbox.enabled` to `false` in `~/.claude/settings.json`.
+
+On Linux it needs `bubblewrap` and `socat`. If it cannot start, the script says why and changes nothing.
+
 ## What the script changes
 
 It edits one file, `~/.claude/settings.json`:
@@ -64,7 +82,7 @@ It edits one file, `~/.claude/settings.json`:
 - Running it again adds nothing twice.
 - If the file is not valid JSON, the script stops without changing it.
 
-It makes no network requests.
+It makes no network requests, and neither does the secret check.
 
 ## Update
 
@@ -74,23 +92,30 @@ git pull
 python3 scripts/setup_permissions.py
 ```
 
-An update adds new rules. It does not remove rules that an earlier version added.
+An update adds new protections. It does not remove rules that an earlier version added.
 
 ## Remove
 
-Delete the rules you no longer want from `permissions` in `~/.claude/settings.json`, or restore the backup. Then delete `~/.claude/skills/agent-safety`.
+In `~/.claude/settings.json`, delete the rules you no longer want from `permissions` and the `check_secrets.py` entry from `hooks`, or restore the backup. Then delete `~/.claude/skills/agent-safety`.
 
 ## Limits
 
 This reduces accidents. It is not a security boundary.
 
-- The rules cover Claude's own file reads and shell commands it can recognise, such as `cat`. A script that opens a file or runs `git push` itself can get past them.
+- The rules cover Claude's own file reads and shell commands it can recognise, such as `cat`. Without the sandbox, a script that opens a file itself can get past them. A script that runs `git push` itself gets past the push rule and the secret check.
+- The secret check knows common formats only. It can miss a secret, and it can raise a false alarm.
 - The working rules are instructions to the model, so nothing enforces them.
 - The permission rules apply to Claude Code only, not to chats on claude.ai.
 
-For stronger isolation, use Claude Code's sandbox, or run agents as a separate user or in a container without your credentials.
+For stronger isolation, turn on the sandbox, or run agents as a separate user or in a container without your credentials.
 
 This is a personal project and is not affiliated with Anthropic.
+
+## Tests
+
+```bash
+python3 -m unittest discover tests
+```
 
 ## License
 

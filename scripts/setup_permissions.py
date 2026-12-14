@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
-"""Add the safety permission rules to the current Linux user's Claude Code settings.
+"""Add the agent-safety rules to the current user's Claude Code settings.
 
 Merges into ~/.claude/settings.json: existing settings and hooks are kept, a backup
 is made first, and running it again changes nothing. Run as the user to set up, no sudo.
 """
-import argparse, json, os, shutil, sys, tempfile, time
+import argparse, json, os, platform, shutil, subprocess, sys, tempfile, time
 
-parser = argparse.ArgumentParser(description="Add safety permission rules to Claude Code user settings.")
+parser = argparse.ArgumentParser(description="Add the agent-safety rules to Claude Code user settings.")
 parser.add_argument("--check", action="store_true", help="show what is missing, change nothing")
 parser.add_argument("--ask-read", action="append", default=[], metavar="PATH",
                     help="extra path pattern that must be approved before reading")
+parser.add_argument("--sandbox", action="store_true",
+                    help="also turn on the Claude Code sandbox (try it on one project first)")
 args = parser.parse_args()
 
 if hasattr(os, "geteuid") and os.geteuid() == 0:
@@ -28,10 +30,37 @@ RULES = {
         "Bash(git push)", "Bash(git push *)",
         "Bash(git -C * push)", "Bash(git -C * push *)",
         "Bash(git -c * push)", "Bash(git -c * push *)",
+        "Bash(rm -r *)", "Bash(rm -rf *)", "Bash(rm -fr *)",
+        "Bash(git reset --hard)", "Bash(git reset --hard *)", "Bash(git clean *)",
+        "Bash(dropdb *)",
+        "Bash(gh repo delete *)", "Bash(gh repo edit *)", "Bash(gh pr merge *)",
     ],
 }
 
 RULES["ask"] += ["Read(%s)" % p for p in args.ask_read]
+
+
+def sandbox_problem():
+    """Say why the sandbox cannot start here, or return None."""
+    system = platform.system()
+    if system == "Windows":
+        return "this script does not set it up on Windows"
+    if system != "Linux":
+        return None
+    missing = [tool for tool in ("bwrap", "socat") if not shutil.which(tool)]
+    if missing:
+        return "missing: %s (on Debian or Ubuntu: sudo apt install bubblewrap socat)" % ", ".join(missing)
+    test = subprocess.run(["bwrap", "--ro-bind", "/", "/", "--unshare-user", "--unshare-net", "true"],
+                          capture_output=True, text=True)
+    if test.returncode:
+        return "bwrap cannot start: %s" % test.stderr.strip()
+    return None
+
+
+if args.sandbox:
+    problem = sandbox_problem()
+    if problem:
+        sys.exit("The sandbox cannot be turned on, nothing changed. %s" % problem)
 
 path = os.path.realpath(os.path.expanduser("~/.claude/settings.json"))
 exists = os.path.exists(path)
@@ -53,12 +82,38 @@ for kind, rules in RULES.items():
     for r in new:
         print("%s: %s" % (kind, r))
 
+if perms.get("disableBypassPermissionsMode") != "disable":
+    perms["disableBypassPermissionsMode"] = "disable"
+    added += 1
+    print("setting: bypass permissions mode turned off")
+
+# If the skill is deleted the hook must do nothing: python exits 2 for a missing file,
+# and exit 2 would block every command.
+checker = os.path.join(os.path.dirname(os.path.abspath(__file__)), "check_secrets.py").replace("\\", "/")
+python = "python" if os.name == "nt" else "python3"
+command = '[ ! -f "%s" ] || %s "%s"' % (checker, python, checker)
+groups = data.setdefault("hooks", {}).setdefault("PreToolUse", [])
+ours = [h for g in groups for h in g.get("hooks", []) if "check_secrets.py" in h.get("command", "")]
+if not ours:
+    groups.append({"matcher": "Bash", "hooks": [{"type": "command", "command": command, "timeout": 60}]})
+    added += 1
+    print("hook: check for secrets before git commit and git push")
+elif ours[0]["command"] != command:
+    ours[0]["command"] = command
+    added += 1
+    print("hook: path to the secret check updated")
+
+if args.sandbox and data.setdefault("sandbox", {}).get("enabled") is not True:
+    data["sandbox"]["enabled"] = True
+    added += 1
+    print("setting: sandbox turned on")
+
 if not added:
     print("Already up to date:", path)
     sys.exit(0)
 
 if args.check:
-    print("%d rules missing from %s (nothing changed)" % (added, path))
+    print("%d changes needed in %s (nothing changed)" % (added, path))
     sys.exit(0)
 
 os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -73,4 +128,4 @@ with os.fdopen(fd, "w", encoding="utf-8") as f:
 if exists:
     shutil.copymode(path, tmp)
 os.replace(tmp, path)
-print("Added %d rules to %s" % (added, path))
+print("Made %d changes in %s" % (added, path))
